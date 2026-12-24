@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LogiSpace</title><meta name="claude:search" content="LogiSpace adalah prototipe web peminjaman barang logistik dengan peran Peminjam, Petugas, dan Admin. Pengguna mengajukan, memverifikasi, dan mencatat peminjaman serta mengelola stok.">
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px Inter,Arial,sans-serif;color:#111;background:#fff}
+h1{font-size:28px;margin:0 0 4px}h2{margin:0 0 18px}
+.app{display:flex;min-height:100vh}aside{width:240px;padding:28px 18px}main{flex:1;background:#efdddd;padding:28px;margin:16px;min-width:0}
+nav{border-top:1px solid #111;margin-top:14px;padding-top:10px}nav button{display:block;width:100%;text-align:left;background:none;color:#111;margin:2px 0}
+button{font:inherit;border:0;border-radius:5px;padding:8px 14px;background:#5582e8;color:#fff;cursor:pointer}
+button.on,nav button.on{background:#5582e8;color:#fff}button.alt{background:#fff;color:#111;border:1px solid #bbb}button.ok{background:#4b7d2f}button.no{background:#d60000}
+.box{background:#fff;padding:18px;margin-bottom:16px;overflow-x:auto;border-radius:4px}
+.stats{display:flex;gap:16px;flex-wrap:wrap}.stats .box{flex:1}.stats b{font-size:30px;margin-right:8px}
+table{width:100%;border-collapse:collapse}td,th{padding:9px;text-align:left;border-bottom:1px solid #ccc}
+label{display:block;margin:10px 0 4px}input,select,textarea{font:inherit;width:100%;padding:9px;border:1px solid #bbb;border-radius:4px}
+input[type=checkbox]{width:auto}p button{margin-right:8px}
+.Tersedia,.Disetujui,.Selesai{color:#27804a}.Diproses{color:#9a7300}.Ditolak,.Nonaktif{color:#c00}
+.login{max-width:380px;margin:50px auto;padding:16px}.err{color:#c00;margin:8px 0}
+@media(max-width:700px){.app{display:block}aside{width:auto}main{margin:0;padding:16px}}
+</style></head><body><div id="root"></div>
+<script>
+const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const today=()=>new Date().toLocaleDateString('en-CA');
+const item=(nama,kat,stok,kel,aktif=true)=>({nama,kat,stok,kel,aktif});
+const req=(id,b,status,catatan='')=>({id,u:'bambang',b,jml:1,mulai:'2026-12-02',akhir:'2026-12-22',perlu:'Dokumentasi Acara',bukti:'foto_surat.jpg',status,catatan});
+const seed={
+users:[{u:'bambang',p:'123',nama:'Bambang',role:'Peminjam',unit:'Divisi Humas'},{u:'tuti',p:'123',nama:'Tuti',role:'Petugas',unit:'Petugas Logistik'},{u:'admin',p:'123',nama:'Admin Sistem',role:'Admin',unit:'TI'}],
+items:[item('Proyektor Epson','Elektronik',5,'Kabel HDMI, Remote'),item('Kamera Canon','Elektronik',3,'Baterai, Charger'),item('Tripod Kamera','Aksesoris',3,'Lightning, Kaki Tripod dan Pengunci, Phone Holder'),item('Speaker Portabel','Elektronik',0,'Kabel Charger',false)],
+reqs:[req('R001',0,'Diproses'),req('R002',2,'Disetujui'),req('R003',1,'Ditolak','Stok digunakan untuk acara instansi')],
+log:[],off:{}};
+let db;try{db=JSON.parse(localStorage.getItem('logispace'))}catch(e){}db=db||seed;
+const save=()=>{try{localStorage.setItem('logispace',JSON.stringify(db))}catch(e){}};
+let me=null,page='',sel=null,peran='Peminjam',msg='';
+const MENU={Peminjam:['Dashboard','Ajukan Peminjaman','Status Pengajuan','Kelengkapan Barang','Ajukan Pengembalian'],Petugas:['Dashboard','Verifikasi Peminjaman','Catat Keluar/Kembali','Pembaruan Stok','Riwayat'],Admin:['Dashboard','Kelola Data Barang','Kelola Data Pengguna','Hak Akses Pengguna','Laporan']};
+
+const btn=(t,f,c='')=>`<button class="${c}" onclick="${f}">${t}</button>`;
+const box=h=>`<div class="box">${h}</div>`;
+const table=(h,r)=>box(`<table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(x=>`<tr>${x.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="9">Belum ada data.</td></tr>'}</table>`);
+const inp=(l,id,type='text',val='')=>`<label for="${id}">${l}</label><input id="${id}" type="${type}" value="${esc(val)}">`;
+const pick=(l,id,opts)=>`<label for="${id}">${l}</label><select id="${id}"><option value="">-- Pilih --</option>${opts.map(o=>`<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('')}</select>`;
+const st=s=>`<span class="${s.split(' ')[0]}">${s}</span>`;
+const stats=a=>`<div class="stats">${a.map(([n,t])=>box(`<b>${n}</b>${t}`)).join('')}</div>`;
+const nm=i=>esc(db.items[i].nama),who=u=>db.users.find(x=>x.u===u);
+const R=()=>db.reqs.find(r=>r.id===sel),mine=()=>db.reqs.filter(r=>r.u===me.u),count=(a,s)=>a.filter(r=>r.status===s).length;
+const stock=()=>table(['Barang','Kategori','Stok','Status'],db.items.map(i=>[esc(i.nama),esc(i.kat),i.stok,st(i.aktif?'Tersedia':'Nonaktif')]));
+const reqTable=(list,to)=>table(['ID','Barang','Jumlah','Status',''],list.map(r=>[r.id,nm(r.b),r.jml,st(r.status),btn('Detail',`go('${to}','${r.id}')`,'alt')]));
+const detail=r=>`Pemohon: ${esc(who(r.u).nama)} (${esc(who(r.u).unit)})<br>Barang: ${nm(r.b)} (stok ${db.items[r.b].stok})<br>Jumlah: ${r.jml}<br>Periode: ${r.mulai} s/d ${r.akhir}<br>Keperluan: ${esc(r.perlu)}<br>Bukti: ${esc(r.bukti)}<br>Status: ${st(r.status)}`;
+
+const P={
+'Peminjam:Dashboard':()=>stats([[count(mine(),'Diproses'),'Diproses'],[count(mine(),'Disetujui'),'Disetujui'],[count(mine(),'Dipinjam'),'Sedang dipinjam']])+stock()+btn('Ajukan Peminjaman',"go('Ajukan Peminjaman')"),
+'Ajukan Peminjaman':()=>box(pick('Barang','b',db.items.map((i,n)=>[n,`${i.nama} (stok ${i.stok})`]).filter(o=>db.items[o[0]].aktif))+inp('Jumlah','j','number',1)+inp('Tanggal pinjam','m','date',today())+inp('Tanggal kembali','a','date')+`<label for="k">Keperluan</label><textarea id="k"></textarea>`+inp('Lampiran/bukti (surat)','f','file')+`<p>${btn('Ajukan Peminjaman','ajukan()')}</p>`),
+'Status Pengajuan':()=>reqTable(mine(),'Detail'),
+'Detail':()=>box(detail(R())+`<br>Catatan: ${esc(R().catatan||'-')}<p>${btn('Kembali',"go('Status Pengajuan')")}</p>`),
+'Kelengkapan Barang':()=>mine().filter(r=>['Disetujui','Dipinjam'].includes(r.status)).map(r=>box(`<b>${nm(r.b)}</b><p>Wajib dikembalikan ${r.akhir}, dengan kelengkapan:</p><ol>${db.items[r.b].kel.split(',').map(k=>`<li>${esc(k.trim())}</li>`).join('')}</ol>`)).join('')||box('Belum ada barang yang disetujui atau dipinjam.'),
+'Ajukan Pengembalian':()=>{const l=mine().filter(r=>r.status==='Dipinjam');return table(['ID','Barang','Batas kembali','Status'],l.map(r=>[r.id,nm(r.b),r.akhir,r.status]))+box(pick('Pilih peminjaman','r',l.map(r=>[r.id,r.id+' '+db.items[r.b].nama]))+pick('Kondisi barang','c',[['Baik','Baik'],['Rusak','Rusak']])+inp('Catatan kelengkapan','k')+`<p>${btn('Ajukan Pengembalian','kembalikan()')}</p>`)},
+'Petugas:Dashboard':()=>stats([[count(db.reqs,'Diproses'),'Menunggu verifikasi'],[count(db.reqs,'Disetujui'),'Siap dikeluarkan'],[count(db.reqs,'Pengembalian diajukan'),'Pengembalian diajukan'],[db.items.filter(i=>i.stok<=1).length,'Stok menipis']])+box(btn('Verifikasi',"go('Verifikasi Peminjaman')")+' '+btn('Catat Transaksi',"go('Catat Keluar/Kembali')",'alt')),
+'Verifikasi Peminjaman':()=>reqTable(db.reqs.filter(r=>r.status==='Diproses'),'Verifikasi'),
+'Verifikasi':()=>box(detail(R())+`<label for="k">Catatan/alasan (wajib jika ditolak)</label><textarea id="k"></textarea><p>${btn('Setujui',"putus('Disetujui')",'ok')}${btn('Tolak',"putus('Ditolak')",'no')}${btn('Kembali',"go('Verifikasi Peminjaman')",'alt')}</p>`),
+'Catat Keluar/Kembali':()=>box(pick('Pengajuan terkait','r',db.reqs.filter(r=>['Disetujui','Pengembalian diajukan'].includes(r.status)).map(r=>[r.id,`${r.id} ${db.items[r.b].nama} (${r.status==='Disetujui'?'Pengeluaran':'Pengembalian'})`]))+`<p>${btn('Simpan Transaksi','catat()')}</p>Pengeluaran mengurangi stok, pengembalian menambah stok.`),
+'Pembaruan Stok':()=>stock()+box(pick('Barang','b',db.items.map((i,n)=>[n,i.nama]))+inp('Perubahan stok (contoh: 2 atau -1)','j','number')+inp('Alasan perubahan','k')+`<p>${btn('Perbarui Stok','ubahStok()')}</p>`),
+'Riwayat':()=>table(['ID','Jenis','Barang','Jml','Tanggal'],db.log.map(l=>[l.id,l.jenis,nm(l.b),l.jml,l.tgl])),
+'Admin:Dashboard':()=>stats([[db.items.length,'Jenis barang'],[db.items.reduce((s,i)=>s+i.stok,0),'Total stok'],[count(db.reqs,'Dipinjam')+count(db.reqs,'Pengembalian diajukan'),'Sedang dipinjam']])+stock(),
+'Kelola Data Barang':()=>`<p>${btn('+ Tambah Barang',"go('Form Barang')")}</p>`+table(['Barang','Kategori','Stok','Status',''],db.items.map((i,n)=>[esc(i.nama),esc(i.kat),i.stok,st(i.aktif?'Tersedia':'Nonaktif'),btn('Ubah',`go('Form Barang',${n})`,'alt')])),
+'Form Barang':()=>{const i=db.items[sel]||item('','','','');return box(inp('Nama barang','n','text',i.nama)+inp('Kategori','g','text',i.kat)+inp('Stok','j','number',i.stok)+inp('Kelengkapan (pisahkan koma)','k','text',i.kel)+pick('Status','s',[['1','Tersedia'],['0','Nonaktif']])+`<p>${btn('Simpan','simpan()')}${btn('Batal',"go('Kelola Data Barang')",'alt')}</p>`)},
+'Kelola Data Pengguna':()=>table(['Nama','Username','Role','Unit'],db.users.map((u,n)=>[esc(u.nama),esc(u.u),u===me?u.role:`<select aria-label="Role" onchange="db.users[${n}].role=this.value;save()">${Object.keys(MENU).map(r=>`<option${r===u.role?' selected':''}>${r}</option>`).join('')}</select>`,esc(u.unit)])),
+'Hak Akses Pengguna':()=>['Peminjam','Petugas'].map(r=>box(`<b>${r}</b>`+MENU[r].slice(1).map(m=>`<label><input type="checkbox" ${db.off[r+m]?'':'checked'} onchange="db.off['${r+m}']=!this.checked;save()"> ${m}</label>`).join(''))).join(''),
+'Laporan':()=>box(inp('Dari tanggal','m','date')+inp('Sampai tanggal','a','date')+pick('Jenis laporan','s',[['Pengeluaran','Pengeluaran'],['Pengembalian','Pengembalian']])+`<p>${btn('Tampilkan','lapor()')}${btn('Unduh CSV','lapor(1)','alt')}</p>`)+'<div id="hasil"></div>'
+};
+
+function render(){
+ if(!me){const reg=page==='daftar';
+  $('root').innerHTML=`<div class="login"><h1>${reg?'Daftar':'Masuk'} LogiSpace</h1>${reg?'<p>Sistem Informasi Peminjaman Barang Logistik</p>'+inp('Nama','n')+inp('Email','u','email')+inp('Password','p','password')+inp('Ulangi password','q','password'):`<p>${Object.keys(MENU).map(r=>btn(r,`peran='${r}';msg='';render()`,r===peran?'':'alt')).join('')}</p><b>Masuk sebagai ${peran}</b>`+inp('Username','u')+inp('Password','p','password')}<div class="err" role="alert">${msg}</div><p>${reg?btn('Daftar','daftar()'):btn('Masuk','masuk()')}${btn(reg?'Sudah punya akun':'Daftar akun',`go('${reg?'':'daftar'}')`,'alt')}</p></div>`;return}
+ const menu=MENU[me.role].filter(m=>!db.off[me.role+m]);
+ $('root').innerHTML=`<div class="app"><aside><h1>LogiSpace</h1>${esc(me.nama)}<br>Role: ${me.role}<nav>${menu.map(m=>btn(m,`go('${m}')`,m===page?'on':'')).join('')}${btn('Keluar',"me=null;go('')")}</nav></aside><main><div class="err" role="alert">${msg}</div><h2>${page==='Detail'||page==='Verifikasi'?page+' '+sel:page==='Form Barang'?(sel==null?'Tambah Barang':'Ubah Barang'):page}</h2>${(P[me.role+':'+page]||P[page])()}</main></div>`;
+ if(page==='Form Barang'&&db.items[sel])$('s').value=db.items[sel].aktif?'1':'0';
+}
+function go(p,s=null){page=p;sel=s;msg='';render()}
+function fail(t){msg=t;document.querySelector('.err').textContent=t;scrollTo(0,0)}
+function done(p,t){save();go(p);fail(t)}
+function masuk(){const u=db.users.find(x=>x.u===v('u').toLowerCase()&&x.p===v('p')&&x.role===peran);if(!u)return fail('Username, password, atau role tidak cocok.');me=u;go('Dashboard')}
+function daftar(){const n=v('n'),u=v('u').toLowerCase(),p=v('p');if(!n||!u.includes('@')||!p||p!==v('q'))return fail('Lengkapi data dan pastikan kedua password sama.');if(who(u))return fail('Email sudah terdaftar.');db.users.push({u,p,nama:n,role:'Peminjam',unit:'Umum'});save();peran='Peminjam';go('');fail('Akun dibuat. Masuk dengan email sebagai username.')}
+function ajukan(){const b=v('b'),j=+v('j'),m=v('m'),a=v('a'),k=v('k'),f=$('f').files[0];
+ if(!b||!Number.isInteger(j)||j<1||j>db.items[b].stok||!m||!a||a<m||!k||!f)return fail('Data belum valid: isi semua kolom, jumlah tidak melebihi stok, dan tanggal kembali tidak sebelum tanggal pinjam.');
+ db.reqs.push({id:'R'+String(db.reqs.length+1).padStart(3,'0'),u:me.u,b:+b,jml:j,mulai:m,akhir:a,perlu:k,bukti:f.name,status:'Diproses',catatan:''});done('Status Pengajuan','Pengajuan terkirim.')}
+function putus(s){const r=R(),k=v('k');if(s==='Ditolak'&&!k)return fail('Isi alasan penolakan.');if(s==='Disetujui'&&r.jml>db.items[r.b].stok)return fail('Stok tidak cukup.');r.status=s;r.catatan=k;done('Verifikasi Peminjaman',`${r.id} ${s.toLowerCase()}.`)}
+function kembalikan(){const r=db.reqs.find(x=>x.id===v('r'));if(!r||!v('c'))return fail('Pilih peminjaman dan kondisi barang.');r.status='Pengembalian diajukan';r.catatan=`Kondisi ${v('c')}. ${v('k')}`;done('Dashboard','Pengembalian diajukan.')}
+function catat(){const r=db.reqs.find(x=>x.id===v('r'));if(!r)return fail('Pilih pengajuan.');const out=r.status==='Disetujui',i=db.items[r.b];if(out&&i.stok<r.jml)return fail('Stok tidak cukup.');i.stok+=out?-r.jml:r.jml;r.status=out?'Dipinjam':'Selesai';db.log.push({id:r.id,jenis:out?'Pengeluaran':'Pengembalian',b:r.b,jml:r.jml,tgl:today(),oleh:me.nama});done('Riwayat','Transaksi disimpan.')}
+function ubahStok(){const b=v('b'),j=+v('j');if(!b||!Number.isInteger(j)||!j||!v('k')||db.items[b].stok+j<0)return fail('Isi semua kolom. Stok akhir tidak boleh negatif.');db.items[b].stok+=j;done('Pembaruan Stok','Stok diperbarui.')}
+function simpan(){const n=v('n'),g=v('g'),j=v('j'),s=v('s');if(!n||!g||j===''||!Number.isInteger(+j)||+j<0||!s)return fail('Data belum valid: nama, kategori, stok (0 atau lebih), dan status wajib diisi.');const i=item(n,g,+j,v('k'),s==='1');if(sel==null)db.items.push(i);else db.items[sel]=i;done('Kelola Data Barang','Barang disimpan.')}
+function lapor(dl){const rows=db.log.filter(l=>(!v('m')||l.tgl>=v('m'))&&(!v('a')||l.tgl<=v('a'))&&(!v('s')||l.jenis===v('s'))).map(l=>[l.id,l.jenis,db.items[l.b].nama,l.jml,l.tgl,l.oleh]),h=['ID','Jenis','Barang','Jml','Tanggal','Petugas'];
+ $('hasil').innerHTML=table(h,rows.map(r=>r.map(esc)));
+ if(dl){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[h,...rows].map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join()).join('\n')]));a.download='laporan.csv';a.click()}}
+render();
+</script></body></html>
